@@ -30,6 +30,39 @@
  * POSSIBILITY OF SUCH DAMAGE.
  *
  ****************************************************************************/
+
+/****************************************************************************
+ *
+ *   Copyright (c) 2023 PX4 Development Team. All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ *
+ * 1. Redistributions of source code must retain the above copyright
+ *	notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *	notice, this list of conditions and the following disclaimer in
+ *	the documentation and/or other materials provided with the
+ *	distribution.
+ * 3. Neither the name PX4 nor the names of its contributors may be
+ *	used to endorse or promote products derived from this software
+ *	without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ * "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ * LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+ * FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+ * COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+ * INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+ * BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
+ * OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
+ * AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ * ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ *
+ ****************************************************************************/
 #include <cmath>
 #include "GZMixingInterfaceESC.hpp"
 
@@ -93,42 +126,37 @@ bool GZMixingInterfaceESC::updateOutputs(float outputs[MAX_ACTUATORS], unsigned 
 	if (active_output_count > 0) {
 		gz::msgs::Actuators rotor_velocity_message;
 		rotor_velocity_message.mutable_velocity()->Resize(active_output_count, 0);
-		float motor_1_command = outputs[0];  // rad/s; mando original por defecto
-		if (_use_x500_joint_rpm) {
-			const hrt_abstime now = hrt_absolute_time();
-			const float dt = (_last_rpm_update > 0 && now > _last_rpm_update)
-					? static_cast<float>(now - _last_rpm_update) * 1e-6f
-					: 0.0f;
 
-			_last_rpm_update = now;
 
-			for (unsigned i = 0; i < active_output_count && i < 4; ++i) {
-				const bool fresh_rpm = _rotor_rpm_timestamp[i] != 0
-							&& now >= _rotor_rpm_timestamp[i]
-							&& now - _rotor_rpm_timestamp[i] < 200000;
+	if (_use_x500_joint_rpm) {
+		const hrt_abstime now = hrt_absolute_time();
+		const float dt = (_last_rpm_update > 0 && now > _last_rpm_update)
+				? static_cast<float>(now - _last_rpm_update) * 1e-6f
+				: 0.0f;
 
-				if (!fresh_rpm || outputs[i] <= 0.0f || dt <= 0.0f || dt >= 0.2f) {
-					if (i == 0 && _rpm_ctrl.lastCmdNorm(i) > 0.0f) {
-						PX4_WARN("Motor 1 reset: mando=%.2f rad/s, dt=%.3f ms, rpm_fresca=%d",
-								(double)outputs[i], (double)(dt * 1000.0f), (int)fresh_rpm);
-					}
+		_last_rpm_update = now;
 
-					_rpm_ctrl.reset(i);
-					continue;
+		for (unsigned i = 0; i < active_output_count && i < 4; ++i) {
+			const hrt_abstime sample_time = _rotor_rpm_timestamp[i];
+			const bool fresh_rpm = sample_time != 0 && now >= sample_time
+					&& now - sample_time < 200000;
+
+			if (!fresh_rpm || outputs[i] <= 0.0f || dt <= 0.0f || dt >= 0.2f) {
+				if (_rpm_ctrl.lastCmdNorm(i) > 0.0f) {
+					PX4_WARN("Motor %u reset: mando=%.2f rad/s, dt=%.3f ms, rpm_fresca=%d",
+						i + 1, (double)outputs[i], (double)(dt * 1000.0f), (int)fresh_rpm);
 				}
 
-				const float sp_norm = math::constrain(outputs[i] / 1000.0f, 0.0f, 1.0f);
-				const float cmd_norm = _rpm_ctrl.update(i, sp_norm, static_cast<float>(_rotor_rpm[i]), dt);
-				if (i == 0) {
-					motor_1_command = cmd_norm * 1000.0f;  // [0, 1] → rad/s del X500
-				}
+				_rpm_ctrl.reset(i);
+				continue;
 			}
-		}
 
-		for (unsigned i = 0; i < active_output_count; ++i) {
-			const float command = (i == 0) ? motor_1_command : outputs[i];
-			rotor_velocity_message.set_velocity(i, command);
+			const float sp_norm = math::constrain(outputs[i] / 1000.0f, 0.0f, 1.0f);
+			const float cmd_norm = _rpm_ctrl.update(i, sp_norm, static_cast<float>(_rotor_rpm[i]), dt);
+			rotor_velocity_message.set_velocity(i, cmd_norm * 1000.0f);
 		}
+	}
+
 
 		if (_actuators_pub.Valid()) {
 			return _actuators_pub.Publish(rotor_velocity_message);
