@@ -42,6 +42,7 @@
 #include <uORB/topics/esc_status.h>
 
 #include <lib/rpm_control/RpmControl.hpp>
+#include <uORB/topics/rpm_controller_info.h>
 
 
 // GZBridge mixing class for ESCs.
@@ -92,6 +93,7 @@ private:
 	gz::transport::Node::Publisher _actuators_pub;
 
 	uORB::Publication<esc_status_s> _esc_status_pub{ORB_ID(esc_status)};
+	uORB::Publication<rpm_controller_info_s> _rpm_info_pub{ORB_ID(rpm_controller_info)};
 
 	RpmControl _rpm_ctrl{};
 	hrt_abstime _last_rpm_update{0};
