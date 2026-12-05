@@ -41,6 +41,8 @@
 #include <uORB/PublicationMulti.hpp>
 #include <uORB/topics/esc_status.h>
 
+#include <lib/rpm_control/RpmControl.hpp>
+
 
 // GZBridge mixing class for ESCs.
 // It is separate from GZBridge to have separate WorkItems and therefore allowing independent scheduling
@@ -59,7 +61,7 @@ public:
 
 	MixingOutput &mixingOutput() { return _mixing_output; }
 
-	bool init(const std::string &model_name);
+	bool init(const std::string &world_name, const std::string &model_name);
 
 	void stop()
 	{
@@ -74,6 +76,14 @@ private:
 
 	void motorSpeedCallback(const gz::msgs::Actuators &actuators);
 
+	void jointStateCallback(const gz::msgs::Model &model);
+
+	hrt_abstime _last_rotor_log{0};
+
+	bool _use_x500_joint_rpm{false};
+	int32_t _rotor_rpm[4]{};
+	hrt_abstime _rotor_rpm_timestamp[4]{};
+
 	gz::transport::Node &_node;
 	pthread_mutex_t _node_mutex;
 
@@ -82,5 +92,8 @@ private:
 	gz::transport::Node::Publisher _actuators_pub;
 
 	uORB::Publication<esc_status_s> _esc_status_pub{ORB_ID(esc_status)};
+
+	RpmControl _rpm_ctrl{};
+	hrt_abstime _last_rpm_update{0};
 
 };
